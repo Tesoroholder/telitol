@@ -120,7 +120,10 @@ function PrivacyPage() {
           10 messages of that chat, including text read from documents you
           attached there and the photo attached to your latest question, to
           write a reply. Audio and video you attach in an AI chat are sent to
-          Groq or OpenAI to be turned into text, and the AI reads that text. They do not receive your
+          Groq or OpenAI to be turned into text, and the AI reads that text. When
+          anyone taps "Get an AI answer" on a question in Ask a person, that
+          question and its photos and files are sent to them the same way, and
+          the AI's answer is shown on the question to everyone who can see it. They do not receive your
           name or email address.
         </li>
         <li>

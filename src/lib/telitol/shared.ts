@@ -72,6 +72,12 @@ export type QuestionCard = {
   authorAvatar: string | null;
 };
 
+/** TeliTol AI's answer to a question in Ask a person. */
+export type AiAnswer = {
+  content: string;
+  createdAt: string;
+};
+
 export type QuestionPage = {
   items: QuestionCard[];
   /** Pass back as `cursor` to load the next page; null on the last page. */

@@ -136,7 +136,6 @@ public class MainActivity extends Activity {
                 }
                 pendingFiles = callback;
                 Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
                 // The page's accept list mixes ".pdf" and "application/pdf";
                 // the picker wants MIME types only.
                 Set<String> mimes = new LinkedHashSet<>();
@@ -167,13 +166,31 @@ public class MainActivity extends Activity {
                 }
                 intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,
                         params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
-                String title = photosOnly ? "Choose a photo" : "Choose a file";
+                if (!photosOnly) {
+                    // Documents, audio and video: open Android's own file browser
+                    // (Downloads, Documents, Music, Movies, internal storage, Drive)
+                    // instead of a list of apps where Gallery only shows pictures.
+                    intent.setAction(Intent.ACTION_OPEN_DOCUMENT);
+                }
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
                 try {
-                    startActivityForResult(Intent.createChooser(intent, title), PICK_FILE);
+                    if (photosOnly) {
+                        startActivityForResult(
+                                Intent.createChooser(intent, "Choose a photo"), PICK_FILE);
+                    } else {
+                        startActivityForResult(intent, PICK_FILE);
+                    }
                 } catch (Exception e) {
-                    pendingFiles = null;
-                    callback.onReceiveValue(null);
-                    return false;
+                    // No file browser on this phone: fall back to any app that can share files.
+                    try {
+                        intent.setAction(Intent.ACTION_GET_CONTENT);
+                        startActivityForResult(
+                                Intent.createChooser(intent, "Choose a file"), PICK_FILE);
+                    } catch (Exception again) {
+                        pendingFiles = null;
+                        callback.onReceiveValue(null);
+                        return false;
+                    }
                 }
                 return true;
             }

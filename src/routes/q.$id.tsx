@@ -20,11 +20,13 @@ import { Avatar, PhotoGallery, PhotoPicker } from "@/components/photos";
 import { AttachmentList, AttachmentPicker } from "@/components/attachments";
 import { reportContent } from "@/lib/telitol/moderation-server";
 import { ReportButton } from "@/components/report-button";
+import { AiAnswerCard } from "@/components/ai-answer";
 import {
   categoryLabel,
   formatWhen,
   isCategory,
   kindLabel,
+  type AiAnswer,
   type AnswerCard,
   type QuestionCard,
   type UploadedAttachment,
@@ -39,6 +41,7 @@ function QuestionPage() {
   const user = useCurrentUser();
   const [question, setQuestion] = useState<QuestionCard | null>(null);
   const [answers, setAnswers] = useState<AnswerCard[]>([]);
+  const [aiAnswer, setAiAnswer] = useState<AiAnswer | null>(null);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
   const [body, setBody] = useState("");
@@ -63,6 +66,7 @@ function QuestionPage() {
         }
         setQuestion(detail.question);
         setAnswers(detail.answers);
+        setAiAnswer(detail.aiAnswer);
         // Links from "Your questions" (#edit) and from posting (#posted).
         const hash = window.location.hash;
         if (hash === "#edit" && detail.question.isMine) setEditing(true);
@@ -163,6 +167,7 @@ function QuestionPage() {
     if (detail) {
       setQuestion(detail.question);
       setAnswers(detail.answers);
+      setAiAnswer(detail.aiAnswer);
     }
     setEditing(false);
     setNotice("Your changes are saved.");
@@ -350,6 +355,15 @@ function QuestionPage() {
         ) : null}
       </article>
       )}
+
+      {!question.hidden && !editing ? (
+        <AiAnswerCard
+          questionId={question.id}
+          answer={aiAnswer}
+          onAnswer={setAiAnswer}
+          hasAttachments={question.images.length + question.files.length > 0}
+        />
+      ) : null}
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">

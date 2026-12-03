@@ -9,6 +9,7 @@ import {
   type MineAnswer,
   type MineQuestion,
   type ProfileData,
+  type AiAnswer,
   type QuestionCard,
   type QuestionPage,
 } from "@/lib/telitol/shared";
@@ -52,13 +53,13 @@ import {
  * `context.userId` — never from a client-supplied user id.
  */
 
-const CRISIS =
+export const CRISIS =
   /\b(suicid\w*|kill(ing)? myself|self[-\s]?harm\w*|hurt(ing)? myself|end it all|end my life|want to die|wanna die|better off dead|do not want to live|don't want to live|no reason to live)\b/i;
 
-const CRISIS_REPLY =
+export const CRISIS_REPLY =
   "I'm glad you said this out loud. I'm not the right help for it, and you deserve a person right now. If you might hurt yourself, contact local emergency services immediately. In Ghana you can call 112, or the Mental Health Authority's free 24-hour line at 0800 678 678. In India you can call iCall at 9152987821 or AASRA at 9820466726. Globally, find immediate local help at findahelpline.com or befrienders.org. If you can, tell someone who is near you.";
 
-const AI_SYSTEM = `You are TeliTol AI, the assistant inside TeliTol, a community where people ask questions and share what they have lived.
+export const AI_SYSTEM = `You are TeliTol AI, the assistant inside TeliTol, a community where people ask questions and share what they have lived.
 
 How you answer:
 - Warm, plain, and specific. No corporate cheer, no therapy clichés, and no wall of bullets unless they asked for steps.
@@ -286,7 +287,11 @@ export const getQuestion = createServerFn({ method: "POST" })
     async ({
       context,
       data,
-    }): Promise<{ question: QuestionCard; answers: AnswerCard[] } | null> => {
+    }): Promise<{
+      question: QuestionCard;
+      answers: AnswerCard[];
+      aiAnswer: AiAnswer | null;
+    } | null> => {
       if (!Number.isInteger(data.id) || data.id <= 0) return null;
       const sql = await getSql();
       const rows = await sql.query<QuestionRow>(
@@ -346,7 +351,16 @@ export const getQuestion = createServerFn({ method: "POST" })
         files: parseAttachments(row.files),
         authorAvatar: row.author_avatar ?? null,
       }));
-      return { question: mapQuestion(question), answers: mapped };
+      const ai = await sql<{ content: string; created_at: string }>`
+        select content,
+               to_char(created_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as created_at
+        from question_ai_answers where question_id = ${data.id}
+      `;
+      return {
+        question: mapQuestion(question),
+        answers: mapped,
+        aiAnswer: ai[0] ? { content: ai[0].content, createdAt: ai[0].created_at } : null,
+      };
     },
   );
 
@@ -629,7 +643,10 @@ export const updateQuestion = createServerFn({ method: "POST" })
     if (!(await allowAction(sql, "questionEdit", context.userId)))
       return { ok: false, error: SLOW_DOWN };
     const { id, imageIds, fileIds, ...input } = data;
-    return updateOwnQuestion(sql, context.userId, id, input, imageIds, fileIds);
+    const result = await updateOwnQuestion(sql, context.userId, id, input, imageIds, fileIds);
+    // The AI answer was written for the old wording and files.
+    if (result.ok) await sql`delete from question_ai_answers where question_id = ${id}`;
+    return result;
   });
 
 export const deleteQuestion = createServerFn({ method: "POST" })
@@ -714,7 +731,7 @@ async function loadMessages(
 }
 
 /** What the AI sees for a message: the question, plus the document's text if one is attached. */
-function withDocument(
+export function withDocument(
   prompt: string,
   name: string | null | undefined,
   text: string | null | undefined,

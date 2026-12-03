@@ -132,7 +132,9 @@ export function AttachmentPicker({
                 {item.progress < 1
                   ? `Uploading… ${Math.round(item.progress * 100)}%`
                   : purpose === "ai"
-                    ? "Reading the file…"
+                    ? FILE_TYPES[extensionOf(item.name)]?.transcribable
+                      ? "Listening to the file… this can take a minute"
+                      : "Reading the file…"
                     : "Checking the file…"}
               </p>
             </li>

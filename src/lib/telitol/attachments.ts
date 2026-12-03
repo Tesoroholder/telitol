@@ -20,6 +20,8 @@ type FileType = {
   kind: AttachmentKind;
   /** TeliTol AI can read its text. */
   readable: boolean;
+  /** TeliTol AI can listen to it (speech is turned into text). */
+  transcribable?: boolean;
   label: string;
 };
 
@@ -52,15 +54,15 @@ export const FILE_TYPES: Record<string, FileType> = {
   ppt: { extension: "ppt", contentType: "application/vnd.ms-powerpoint", kind: "document", readable: false, label: "PowerPoint" },
   txt: { extension: "txt", contentType: "text/plain", kind: "document", readable: true, label: "Text" },
   csv: { extension: "csv", contentType: "text/csv", kind: "document", readable: true, label: "CSV" },
-  mp3: { extension: "mp3", contentType: "audio/mpeg", kind: "audio", readable: false, label: "Audio" },
-  m4a: { extension: "m4a", contentType: "audio/mp4", kind: "audio", readable: false, label: "Audio" },
+  mp3: { extension: "mp3", contentType: "audio/mpeg", kind: "audio", readable: false, transcribable: true, label: "Audio" },
+  m4a: { extension: "m4a", contentType: "audio/mp4", kind: "audio", readable: false, transcribable: true, label: "Audio" },
   aac: { extension: "aac", contentType: "audio/aac", kind: "audio", readable: false, label: "Audio" },
-  ogg: { extension: "ogg", contentType: "audio/ogg", kind: "audio", readable: false, label: "Audio" },
-  opus: { extension: "opus", contentType: "audio/ogg", kind: "audio", readable: false, label: "Audio" },
-  wav: { extension: "wav", contentType: "audio/wav", kind: "audio", readable: false, label: "Audio" },
-  mp4: { extension: "mp4", contentType: "video/mp4", kind: "video", readable: false, label: "Video" },
+  ogg: { extension: "ogg", contentType: "audio/ogg", kind: "audio", readable: false, transcribable: true, label: "Audio" },
+  opus: { extension: "opus", contentType: "audio/ogg", kind: "audio", readable: false, transcribable: true, label: "Audio" },
+  wav: { extension: "wav", contentType: "audio/wav", kind: "audio", readable: false, transcribable: true, label: "Audio" },
+  mp4: { extension: "mp4", contentType: "video/mp4", kind: "video", readable: false, transcribable: true, label: "Video" },
   mov: { extension: "mov", contentType: "video/quicktime", kind: "video", readable: false, label: "Video" },
-  webm: { extension: "webm", contentType: "video/webm", kind: "video", readable: false, label: "Video" },
+  webm: { extension: "webm", contentType: "video/webm", kind: "video", readable: false, transcribable: true, label: "Video" },
 };
 
 /** Size limits by kind. Large files go straight to storage, not through our server. */
@@ -72,6 +74,20 @@ export const MAX_BYTES: Record<AttachmentKind, number> = {
 
 /** Largest document the AI will read. */
 export const MAX_AI_BYTES = 10 * 1024 * 1024;
+
+/** Largest audio or video the AI will listen to (the speech-to-text limit). */
+export const MAX_AI_MEDIA_BYTES = 25 * 1024 * 1024;
+
+/** Whether TeliTol AI can take this file type, by reading or listening. */
+export function aiCanUse(type: FileType): boolean {
+  return type.readable || type.transcribable === true;
+}
+
+/** Size limit for a file of this type in this place. */
+export function sizeLimit(purpose: AttachmentPurpose, type: FileType): number {
+  if (purpose !== "ai") return MAX_BYTES[type.kind];
+  return type.transcribable ? MAX_AI_MEDIA_BYTES : MAX_AI_BYTES;
+}
 
 /** Most attachments per post. */
 export const MAX_ATTACHMENTS: Record<AttachmentPurpose, number> = {
@@ -86,7 +102,7 @@ export const ATTACHMENT_ORPHAN_HOURS = 24;
 /** The `accept` list for file inputs, per purpose. */
 export function acceptList(purpose: AttachmentPurpose): string {
   const types = Object.values(FILE_TYPES).filter((t) =>
-    purpose === "ai" ? t.readable : true,
+    purpose === "ai" ? aiCanUse(t) : true,
   );
   return [
     ...new Set(types.flatMap((t) => [`.${t.extension}`, t.contentType])),
@@ -124,13 +140,16 @@ export function checkUploadRequest(
       error:
         "That file type isn't supported. Use PDF, Word, Excel, PowerPoint, text, audio or video.",
     };
-  if (purpose === "ai" && !type.readable)
+  if (purpose === "ai" && !aiCanUse(type))
     return {
       ok: false,
-      error: "TeliTol AI can read PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx) and text files.",
+      error:
+        type.kind === "document"
+          ? "TeliTol AI can't read this older format. Save it as .docx, .xlsx or .pptx, or as a PDF, and attach it again."
+          : "TeliTol AI can listen to MP3, M4A, OGG, OPUS and WAV audio and MP4 or WebM video. Convert this file to one of those.",
     };
   if (!Number.isFinite(size) || size <= 0) return { ok: false, error: "That file is empty." };
-  const limit = purpose === "ai" ? MAX_AI_BYTES : MAX_BYTES[type.kind];
+  const limit = sizeLimit(purpose, type);
   if (size > limit)
     return {
       ok: false,

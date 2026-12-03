@@ -455,6 +455,7 @@ function QuestionPage() {
           onChange={setAnswerFiles}
           max={2}
           photos={{ value: answerImages, onChange: setAnswerImages, max: 2 }}
+          label="Attach a photo or document"
         />
         <ErrorNote message={question ? error : ""} />
         <PrimaryButton type="submit" disabled={pending}>

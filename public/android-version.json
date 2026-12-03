@@ -1,0 +1,6 @@
+{
+  "versionCode": 6,
+  "versionName": "1.5",
+  "apk": "https://github.com/Tesoroholder/telitol/releases/download/android-latest/TeliTol.apk",
+  "notes": "TeliTol now tells you when a new version is ready, and refreshes itself when you come back after a while."
+}

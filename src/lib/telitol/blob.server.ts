@@ -12,9 +12,21 @@ import { env } from "@/lib/env.server";
 const API_URL = "https://vercel.com/api/blob";
 const API_VERSION = "13";
 
+const isBlobToken = (value: string | undefined): value is string =>
+  Boolean(value && value.trim().startsWith("vercel_blob_rw_"));
+
+/**
+ * The store's read-write key. Usually BLOB_READ_WRITE_TOKEN, but connecting a
+ * store in Vercel can add a prefix (e.g. TELITOL_READ_WRITE_TOKEN), so fall
+ * back to any *_READ_WRITE_TOKEN variable holding a Blob key.
+ */
 function token(): string | null {
-  const value = env("BLOB_READ_WRITE_TOKEN")?.trim();
-  return value && value.startsWith("vercel_blob_rw_") ? value : null;
+  const named = env("BLOB_READ_WRITE_TOKEN");
+  if (isBlobToken(named)) return named.trim();
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.endsWith("READ_WRITE_TOKEN") && isBlobToken(value)) return value.trim();
+  }
+  return null;
 }
 
 /** True when photo uploads can work on this deployment. */

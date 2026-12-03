@@ -120,7 +120,13 @@ export function QuestionForm({
         }
       />
       <PhotoPicker purpose="question" value={images} onChange={setImages} max={4} />
-      <AttachmentPicker purpose="question" value={files} onChange={setFiles} max={3} />
+      <AttachmentPicker
+        purpose="question"
+        value={files}
+        onChange={setFiles}
+        max={3}
+        photos={{ value: images, onChange: setImages, max: 4 }}
+      />
       <p className="text-sm text-muted tabular-nums">{title.trim().length}/140</p>
       <ErrorNote message={error} />
       <div className="flex flex-wrap gap-2">

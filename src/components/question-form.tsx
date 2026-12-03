@@ -126,6 +126,7 @@ export function QuestionForm({
         onChange={setFiles}
         max={3}
         photos={{ value: images, onChange: setImages, max: 4 }}
+        label="Attach a photo or document"
       />
       <p className="text-sm text-muted tabular-nums">{title.trim().length}/140</p>
       <ErrorNote message={error} />

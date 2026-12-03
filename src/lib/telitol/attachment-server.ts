@@ -20,12 +20,13 @@ import {
   isAttachmentPurpose,
   isOurPathname,
   MAX_AI_BYTES,
-  MAX_BYTES,
+  sizeLimit,
   newPathname,
   recordAttachment,
   sweepOrphanAttachments,
 } from "@/lib/telitol/attachments";
-import { extractText } from "@/lib/telitol/doc-text";
+import { extractText, MAX_DOC_CHARS } from "@/lib/telitol/doc-text";
+import { transcribe } from "@/lib/telitol/transcribe.server";
 import type { UploadedAttachment } from "@/lib/telitol/shared";
 
 type Err = { ok: false; error: string };
@@ -70,8 +71,7 @@ export const startAttachmentUpload = createServerFn({ method: "POST" })
       const pass = createUploadToken({
         pathname,
         contentType: allowed.type.contentType,
-        maximumSizeInBytes:
-          data.purpose === "ai" ? MAX_AI_BYTES : MAX_BYTES[allowed.type.kind],
+        maximumSizeInBytes: sizeLimit(data.purpose, allowed.type),
       });
       if (!pass) return { ok: false, error: "File uploads aren't set up yet." };
       return { ok: true, pathname, contentType: allowed.type.contentType, ...pass };
@@ -101,7 +101,7 @@ export const finishAttachmentUpload = createServerFn({ method: "POST" })
 
       const extension = extensionOf(stored.pathname);
       const type = FILE_TYPES[extension];
-      const limit = data.purpose === "ai" ? MAX_AI_BYTES : type ? MAX_BYTES[type.kind] : 0;
+      const limit = type ? sizeLimit(data.purpose, type) : 0;
       const reject = async (error: string): Promise<Err> => {
         await deleteBlobs([stored.url]);
         return { ok: false, error };
@@ -119,7 +119,18 @@ export const finishAttachmentUpload = createServerFn({ method: "POST" })
         return reject(`That file isn't a real ${type.label} file.`);
 
       let extractedText: string | null = null;
-      if (data.purpose === "ai") {
+      if (data.purpose === "ai" && type.transcribable) {
+        let heard: string;
+        try {
+          heard = await transcribe(stored.url, data.name || `file.${extension}`, type.contentType);
+        } catch (err) {
+          return reject(err instanceof Error ? err.message : "TeliTol AI couldn't listen to that file.");
+        }
+        if (heard.length < 2)
+          return reject("TeliTol AI couldn't hear any speech in that file. It understands what is said, not music or pictures.");
+        const what = type.kind === "video" ? "video" : "audio";
+        extractedText = `Transcript of what is said in this ${what} (made by speech-to-text, so it may have small errors):\n${heard.slice(0, MAX_DOC_CHARS)}`;
+      } else if (data.purpose === "ai") {
         try {
           extractedText = await extractText(extension, await readBlob(stored.url, MAX_AI_BYTES));
         } catch {

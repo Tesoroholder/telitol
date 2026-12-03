@@ -119,7 +119,8 @@ function PrivacyPage() {
           whichever is available) receive your AI question and up to the last
           10 messages of that chat, including text read from documents you
           attached there and the photo attached to your latest question, to
-          write a reply. They do not receive your
+          write a reply. Audio and video you attach in an AI chat are sent to
+          Groq or OpenAI to be turned into text, and the AI reads that text. They do not receive your
           name or email address.
         </li>
         <li>

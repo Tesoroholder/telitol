@@ -73,12 +73,17 @@ test("upload requests are checked by type, size and place", () => {
   assert.match(errorOf(checkUploadRequest("question", "empty.txt", 0)), /empty/);
   // AI only takes documents it can read.
   assert.equal(checkUploadRequest("ai", "essay.docx", 1000).ok, true);
-  assert.match(errorOf(checkUploadRequest("ai", "song.mp3", 1000)), /can read/);
-  assert.match(errorOf(checkUploadRequest("ai", "old.doc", 1000)), /can read/);
+  // AI listens to common audio and video (speech is turned into text).
+  assert.equal(checkUploadRequest("ai", "lecture.mp3", 5_000_000).ok, true);
+  assert.equal(checkUploadRequest("ai", "clip.mp4", 20 * 1024 * 1024).ok, true);
+  assert.match(errorOf(checkUploadRequest("ai", "clip.mp4", 30 * 1024 * 1024)), /25 MB/);
+  assert.match(errorOf(checkUploadRequest("ai", "phone.mov", 1000)), /MP4 or WebM/);
+  assert.match(errorOf(checkUploadRequest("ai", "old.doc", 1000)), /older format/);
   assert.match(errorOf(checkUploadRequest("ai", "big.pdf", 11 * 1024 * 1024)), /10 MB/);
 
   assert.ok(acceptList("question").includes(".mp4"));
-  assert.ok(!acceptList("ai").includes(".mp4"));
+  assert.ok(acceptList("ai").includes(".mp4"));
+  assert.ok(!acceptList("ai").includes(".mov"));
   assert.ok(acceptList("ai").includes("application/pdf"));
 });
 

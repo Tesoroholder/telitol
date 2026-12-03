@@ -7,14 +7,15 @@ import type { ImageRef } from "./shared.ts";
  * a real database. Storing the bytes in Vercel Blob is in blob.server.ts.
  */
 
-export type ImagePurpose = "question" | "answer" | "avatar" | "connect";
+export type ImagePurpose = "question" | "answer" | "avatar" | "connect" | "ai";
 
 export function isImagePurpose(value: unknown): value is ImagePurpose {
   return (
     value === "question" ||
     value === "answer" ||
     value === "avatar" ||
-    value === "connect"
+    value === "connect" ||
+    value === "ai"
   );
 }
 
@@ -24,6 +25,7 @@ export const MAX_IMAGES: Record<ImagePurpose, number> = {
   answer: 2,
   avatar: 1,
   connect: 1,
+  ai: 1,
 };
 
 /** Upper bound on one uploaded file, after the app has resized it. */
@@ -126,7 +128,8 @@ export async function checkImages(
        (exists (select 1 from question_images qi where qi.image_id = i.id and qi.question_id <> $4)
         or exists (select 1 from answer_images ai where ai.image_id = i.id and ai.answer_id <> $5)
         or exists (select 1 from profiles p where p.avatar_image_id = i.id)
-        or exists (select 1 from connect_messages m where m.image_id = i.id)) as in_use
+        or exists (select 1 from connect_messages m where m.image_id = i.id)
+        or exists (select 1 from laya_messages lm where lm.image_id = i.id)) as in_use
      from images i
      where i.id = any($1::int[]) and i.user_id = $2 and i.purpose = $3`,
     [`{${ids.join(",")}}`, userId, purpose, except.questionId ?? 0, except.answerId ?? 0],
@@ -226,6 +229,7 @@ export async function sweepOrphanImages(sql: Sql, limit = 50): Promise<string[]>
         and not exists (select 1 from answer_images ai where ai.image_id = i.id)
         and not exists (select 1 from profiles p where p.avatar_image_id = i.id)
         and not exists (select 1 from connect_messages m where m.image_id = i.id)
+        and not exists (select 1 from laya_messages lm where lm.image_id = i.id)
       order by i.created_at
       limit ${limit}
     )

@@ -126,6 +126,8 @@ export type AiMessage = {
   content: string;
   /** A document attached to the question, or null. */
   file: Attachment | null;
+  /** A photo attached to the question, or null. */
+  image: ImageRef | null;
 };
 
 export type AiThread = {

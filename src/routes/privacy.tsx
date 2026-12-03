@@ -54,7 +54,8 @@ function PrivacyPage() {
         </li>
         <li>
           <strong>AI chats.</strong> The questions you ask TeliTol AI and its
-          replies, and the text read from any document you attach. Only you can
+          replies, the text read from any document you attach, and any photo
+          you attach (shrunk, with location data removed). Only you can
           see them, unless you report a reply, in which
           case moderators see that reply and any note you add.
         </li>
@@ -117,7 +118,8 @@ function PrivacyPage() {
           <strong>AI providers</strong> (Groq, Google Gemini, OpenAI or xAI,
           whichever is available) receive your AI question and up to the last
           10 messages of that chat, including text read from documents you
-          attached there, to write a reply. They do not receive your
+          attached there and the photo attached to your latest question, to
+          write a reply. They do not receive your
           name or email address.
         </li>
         <li>

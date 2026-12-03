@@ -6,7 +6,7 @@ import { AttachmentPicker, FileChip } from "@/components/attachments";
 import { ReportButton } from "@/components/report-button";
 import { askAi, getAiThread, listAiThreads } from "@/lib/telitol/server";
 import { reportContent } from "@/lib/telitol/moderation-server";
-import type { AiMessage, AiThread, UploadedAttachment } from "@/lib/telitol/shared";
+import type { AiMessage, AiThread, UploadedAttachment, UploadedImage } from "@/lib/telitol/shared";
 
 export const Route = createFileRoute("/ai")({ component: AiPage });
 
@@ -24,6 +24,7 @@ function AiPage() {
   const [messages, setMessages] = useState<AiMessage[]>([]);
   const [prompt, setPrompt] = useState("");
   const [files, setFiles] = useState<UploadedAttachment[]>([]);
+  const [photos, setPhotos] = useState<UploadedImage[]>([]);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [ready, setReady] = useState(false);
@@ -83,6 +84,7 @@ function AiPage() {
     setMessages([]);
     setPrompt("");
     setFiles([]);
+    setPhotos([]);
     setError("");
   }
 
@@ -91,16 +93,24 @@ function AiPage() {
     if (next.length < 2 || pending) return;
     setError("");
     const attached = files;
+    const shownPhotos = photos;
     setPending(true);
     setPrompt("");
     setFiles([]);
+    setPhotos([]);
     try {
       const result = await askAi({
-        data: { threadId, prompt: next, attachmentId: attached[0]?.id ?? null },
+        data: {
+          threadId,
+          prompt: next,
+          attachmentId: attached[0]?.id ?? null,
+          imageId: shownPhotos[0]?.id ?? null,
+        },
       });
       if (!result.ok) {
         setPrompt(next);
         setFiles(attached);
+        setPhotos(shownPhotos);
         setError(result.error);
         return;
       }
@@ -121,6 +131,7 @@ function AiPage() {
     } catch {
       setPrompt(next);
       setFiles(attached);
+      setPhotos(shownPhotos);
       setError("AI couldn't answer just now. Try again.");
     } finally {
       setPending(false);
@@ -204,6 +215,15 @@ function AiPage() {
             >
               {message.role === "user" ? "You" : "AI"}
             </p>
+            {message.image ? (
+              <a href={message.image.url} target="_blank" rel="noopener noreferrer" className="mb-2 block">
+                <img
+                  src={message.image.url}
+                  alt="Photo you shared"
+                  className="max-h-60 rounded-xl border border-line object-contain"
+                />
+              </a>
+            ) : null}
             {message.file ? (
               <div className="mb-2 flex text-ink">
                 <FileChip file={message.file} />
@@ -266,15 +286,38 @@ function AiPage() {
               void send(prompt);
             }
           }}
-          placeholder={files.length > 0 ? "What should AI do with this file?" : "Ask AI…"}
+          placeholder={
+            photos.length > 0
+              ? "What would you like to know about this photo?"
+              : files.length > 0
+                ? "What should AI do with this file?"
+                : "Ask AI…"
+          }
           className="w-full resize-y rounded-lg border border-line bg-card px-3 py-3 text-base outline-none placeholder:text-muted focus-visible:border-green"
         />
+        {photos.length > 0 ? (
+          <div className="flex items-center gap-3">
+            <img
+              src={photos[0].url}
+              alt="Photo to send"
+              className="size-20 rounded-xl border border-line object-cover"
+            />
+            <button
+              type="button"
+              onClick={() => setPhotos([])}
+              className="text-sm font-medium text-muted hover:text-ink"
+            >
+              Remove photo
+            </button>
+          </div>
+        ) : null}
         <AttachmentPicker
           purpose="ai"
           value={files}
           onChange={setFiles}
           max={1}
-          label="Attach a document"
+          label="Attach a photo or document"
+          photos={{ value: photos, onChange: setPhotos, max: 1 }}
         />
         <ErrorNote message={error} />
         <PrimaryButton

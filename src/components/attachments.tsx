@@ -47,8 +47,8 @@ export function AttachmentPicker({
     const pictures = picked.filter(isPicture);
     const files = picked.filter((file) => !isPicture(file));
     if (pictures.length > 0) {
-      if (purpose === "ai" || !photos) {
-        setError("AI can read documents, but not pictures yet. Attach a PDF, Word, Excel, PowerPoint or text file.");
+      if (!photos) {
+        setError("Pictures can't be attached here. Attach a PDF, Word, Excel, PowerPoint or text file.");
       } else {
         void addPictures(pictures, photos);
       }
@@ -78,13 +78,17 @@ export function AttachmentPicker({
   async function addPictures(pictures: File[], slot: PhotoSlot) {
     const room = slot.max - slot.value.length;
     if (pictures.length > room)
-      setError(`You can add up to ${slot.max} photos. They appear with your photos above.`);
+      setError(
+        slot.max === 1
+          ? "You can add 1 photo."
+          : `You can add up to ${slot.max} photos. They appear with your photos above.`,
+      );
     let next = slot.value;
     for (const picture of pictures.slice(0, Math.max(0, room))) {
       const key = `${picture.name}-${picture.size}-${Math.random()}`;
       setPending((list) => [...list, { key, name: picture.name, progress: 1 }]);
       try {
-        const image = await uploadPhoto(picture, purpose === "answer" ? "answer" : "question");
+        const image = await uploadPhoto(picture, purpose);
         next = [...next, image];
         slot.onChange(next);
       } catch (err) {
@@ -153,7 +157,7 @@ export function AttachmentPicker({
       <input
         id={inputId}
         type="file"
-        accept={photos && purpose !== "ai" ? `${acceptList(purpose)},image/*` : acceptList(purpose)}
+        accept={photos ? `${acceptList(purpose)},image/*` : acceptList(purpose)}
         multiple={max - value.length > 1 || Boolean(photos)}
         className="sr-only"
         onChange={(event) => void onFiles(event)}

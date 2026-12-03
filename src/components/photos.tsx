@@ -4,13 +4,14 @@ import { prepareImage } from "@/lib/telitol/image-client";
 import { getPhotoSupport, uploadImage } from "@/lib/telitol/image-server";
 import type { ImageRef, UploadedImage } from "@/lib/telitol/shared";
 
-type Purpose = "question" | "answer" | "avatar" | "connect";
+type Purpose = "question" | "answer" | "avatar" | "connect" | "ai";
 
 const MAX_SIDE: Record<Purpose, number> = {
   question: 1600,
   answer: 1600,
   avatar: 512,
   connect: 1280,
+  ai: 1600,
 };
 
 let supportPromise: Promise<boolean> | null = null;

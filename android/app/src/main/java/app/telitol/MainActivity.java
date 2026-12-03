@@ -1,6 +1,15 @@
 package app.telitol;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.pm.PackageInfo;
+import android.os.Handler;
+import android.os.Looper;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import org.json.JSONObject;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
@@ -31,6 +40,16 @@ public class MainActivity extends Activity {
             "twitter.com",
             "api.twitter.com"));
     private static final int PICK_FILE = 1001;
+    /** Published with the website: the newest app version and where to get it. */
+    private static final String VERSION_URL = LIVE_URL + "android-version.json";
+    /** Only TeliTol's own release downloads are offered as updates. */
+    private static final String APK_PREFIX =
+            "https://github.com/Tesoroholder/telitol/releases/";
+    /** After this long in the background, reopening reloads the latest site. */
+    private static final long RELOAD_AFTER_MS = 30L * 60 * 1000;
+    private long pausedAt = 0;
+    private long lastUpdateCheck = 0;
+    private boolean updateDialogShowing = false;
     private WebView web;
     private boolean isError = false;
     /** Waiting <input type="file"> from the page; answered in onActivityResult. */
@@ -65,7 +84,7 @@ public class MainActivity extends Activity {
         settings.setDisplayZoomControls(false);
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " TeliTolApp/1.2");
+        settings.setUserAgentString(settings.getUserAgentString() + " TeliTolApp/" + versionName());
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -197,6 +216,111 @@ public class MainActivity extends Activity {
         });
 
         web.loadUrl(LIVE_URL);
+        checkForUpdate();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        pausedAt = System.currentTimeMillis();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > RELOAD_AFTER_MS) {
+            // Back after a long while: show the latest version of the site.
+            web.reload();
+        }
+        checkForUpdate();
+    }
+
+    private long versionCode() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? info.getLongVersionCode() : info.versionCode;
+        } catch (Exception e) {
+            return Long.MAX_VALUE;
+        }
+    }
+
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
+    /** Google Play updates apps itself, and its rules forbid other update routes. */
+    private boolean installedFromPlay() {
+        try {
+            String installer = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                    ? getPackageManager().getInstallSourceInfo(getPackageName()).getInstallingPackageName()
+                    : getPackageManager().getInstallerPackageName(getPackageName());
+            return "com.android.vending".equals(installer);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Ask the website which app version is newest (at most every 6 hours, and
+     * on every launch). If this one is older, offer the update.
+     */
+    private void checkForUpdate() {
+        long now = System.currentTimeMillis();
+        if (updateDialogShowing || now - lastUpdateCheck < 6L * 60 * 60 * 1000) return;
+        if (installedFromPlay()) return;
+        lastUpdateCheck = now;
+        final long current = versionCode();
+        final Handler main = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(VERSION_URL + "?t=" + now).openConnection();
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(8000);
+                conn.setUseCaches(false);
+                if (conn.getResponseCode() != 200) return;
+                ByteArrayOutputStream body = new ByteArrayOutputStream();
+                try (InputStream in = conn.getInputStream()) {
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = in.read(buf)) > 0 && body.size() < 64 * 1024) body.write(buf, 0, n);
+                }
+                JSONObject latest = new JSONObject(body.toString("UTF-8"));
+                long code = latest.optLong("versionCode", 0);
+                String name = latest.optString("versionName", "");
+                String apk = latest.optString("apk", "");
+                String notes = latest.optString("notes", "");
+                if (code <= current || !apk.startsWith(APK_PREFIX)) return;
+                main.post(() -> showUpdateDialog(name, notes, apk));
+            } catch (Exception ignored) {
+                // Offline or the check failed: try again next time.
+            }
+        }).start();
+    }
+
+    private void showUpdateDialog(String name, String notes, String apk) {
+        if (isFinishing() || updateDialogShowing) return;
+        updateDialogShowing = true;
+        String message = "TeliTol " + name + " is ready. You're on " + versionName() + ".";
+        if (!notes.isEmpty()) message += "\n\nWhat's new: " + notes;
+        message += "\n\nTap Update, then open the download and tap Update or Install.";
+        new AlertDialog.Builder(this)
+                .setTitle("Update available")
+                .setMessage(message)
+                .setPositiveButton("Update", (dialog, which) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(apk)));
+                    } catch (Exception ignored) {
+                        // No browser: nothing more we can do here.
+                    }
+                })
+                .setNegativeButton("Later", null)
+                .setOnDismissListener(dialog -> updateDialogShowing = false)
+                .show();
     }
 
     @Override

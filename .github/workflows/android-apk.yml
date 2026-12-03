@@ -64,6 +64,22 @@ jobs:
             echo "No signing secrets set: using a throwaway debug key."
           fi
 
+      - name: Check the website advertises this version
+        # public/android-version.json tells installed apps an update exists.
+        # It must match the manifest, or apps would nag for a build that
+        # doesn't exist (or never hear of one that does).
+        run: |
+          CODE=$(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' android/app/src/main/AndroidManifest.xml)
+          NAME=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/app/src/main/AndroidManifest.xml)
+          python3 - "$CODE" "$NAME" <<'PY'
+          import json, sys
+          v = json.load(open("public/android-version.json"))
+          code, name = int(sys.argv[1]), sys.argv[2]
+          assert v["versionCode"] == code, f"android-version.json versionCode {v['versionCode']} != manifest {code}"
+          assert v["versionName"] == name, f"android-version.json versionName {v['versionName']} != manifest {name}"
+          print(f"OK: version {name} ({code})")
+          PY
+
       - name: Build the APK
         env:
           TMPDIR: ${{ runner.temp }}

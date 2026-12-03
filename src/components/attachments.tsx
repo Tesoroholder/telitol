@@ -2,9 +2,23 @@ import { useId, useState, type ChangeEvent } from "react";
 import { ErrorNote } from "@/components/fields";
 import { acceptList, FILE_TYPES, extensionOf, formatBytes } from "@/lib/telitol/attachments";
 import { uploadFile } from "@/lib/telitol/file-client";
-import type { Attachment, UploadedAttachment } from "@/lib/telitol/shared";
+import { uploadPhoto } from "@/components/photos";
+import type { Attachment, UploadedAttachment, UploadedImage } from "@/lib/telitol/shared";
 
 type Pending = { key: string; name: string; progress: number };
+
+/** Photos picked through "Attach file" join the post's photos. */
+type PhotoSlot = {
+  value: UploadedImage[];
+  onChange: (images: UploadedImage[]) => void;
+  max: number;
+};
+
+const PICTURE_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "gif", "heic", "heif"];
+
+function isPicture(file: File): boolean {
+  return file.type.startsWith("image/") || PICTURE_EXTENSIONS.includes(extensionOf(file.name));
+}
 
 /** "Attach file" button, upload progress, and the files attached so far. */
 export function AttachmentPicker({
@@ -13,21 +27,33 @@ export function AttachmentPicker({
   onChange,
   max,
   label = "Attach file",
+  photos,
 }: {
   purpose: "question" | "answer" | "ai";
   value: UploadedAttachment[];
   onChange: (files: UploadedAttachment[]) => void;
   max: number;
   label?: string;
+  photos?: PhotoSlot;
 }) {
   const inputId = useId();
   const [pending, setPending] = useState<Pending[]>([]);
   const [error, setError] = useState("");
 
   async function onFiles(event: ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.target.files ?? []);
+    const picked = Array.from(event.target.files ?? []);
     event.target.value = "";
     setError("");
+    const pictures = picked.filter(isPicture);
+    const files = picked.filter((file) => !isPicture(file));
+    if (pictures.length > 0) {
+      if (purpose === "ai" || !photos) {
+        setError("AI can read documents, but not pictures yet. Attach a PDF, Word, Excel, PowerPoint or text file.");
+      } else {
+        void addPictures(pictures, photos);
+      }
+    }
+    if (files.length === 0) return;
     const room = max - value.length - pending.length;
     if (files.length > room)
       setError(`You can attach up to ${max} file${max === 1 ? "" : "s"}.`);
@@ -43,6 +69,26 @@ export function AttachmentPicker({
         onChange(next);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Couldn't attach that file.");
+      } finally {
+        setPending((list) => list.filter((p) => p.key !== key));
+      }
+    }
+  }
+
+  async function addPictures(pictures: File[], slot: PhotoSlot) {
+    const room = slot.max - slot.value.length;
+    if (pictures.length > room)
+      setError(`You can add up to ${slot.max} photos. They appear with your photos above.`);
+    let next = slot.value;
+    for (const picture of pictures.slice(0, Math.max(0, room))) {
+      const key = `${picture.name}-${picture.size}-${Math.random()}`;
+      setPending((list) => [...list, { key, name: picture.name, progress: 1 }]);
+      try {
+        const image = await uploadPhoto(picture, purpose === "answer" ? "answer" : "question");
+        next = [...next, image];
+        slot.onChange(next);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Couldn't add that photo.");
       } finally {
         setPending((list) => list.filter((p) => p.key !== key));
       }
@@ -89,7 +135,8 @@ export function AttachmentPicker({
           ))}
         </ul>
       ) : null}
-      {value.length + pending.length < max ? (
+      {value.length + pending.length < max ||
+      (photos && photos.value.length < photos.max) ? (
         <label
           htmlFor={inputId}
           className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border border-line bg-card px-4 text-sm font-semibold text-ink"
@@ -106,8 +153,8 @@ export function AttachmentPicker({
       <input
         id={inputId}
         type="file"
-        accept={acceptList(purpose)}
-        multiple={max - value.length > 1}
+        accept={photos && purpose !== "ai" ? `${acceptList(purpose)},image/*` : acceptList(purpose)}
+        multiple={max - value.length > 1 || Boolean(photos)}
         className="sr-only"
         onChange={(event) => void onFiles(event)}
       />

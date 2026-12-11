@@ -4,7 +4,7 @@
  * metadata, including GPS location, so it never reaches the server.
  */
 
-export type PreparedImage = { data: string; width: number; height: number };
+export type PreparedImage = { data: string; width: number; height: number; blob: Blob };
 
 /** Biggest original we'll try to read (phone cameras can exceed 10 MB). */
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
@@ -74,5 +74,5 @@ export async function prepareImage(file: File, maxSide: number): Promise<Prepare
     canvas.toBlob(resolve, "image/jpeg", 0.82),
   );
   if (!blob) throw new Error("Couldn't prepare that photo.");
-  return { data: await toBase64(blob), width, height };
+  return { data: await toBase64(blob), width, height, blob };
 }

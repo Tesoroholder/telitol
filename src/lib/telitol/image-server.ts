@@ -4,7 +4,14 @@ import { getSql } from "@/lib/db";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { suspensionMessage } from "@/lib/telitol/moderation";
 import { allowAction, SLOW_DOWN } from "@/lib/telitol/rate-limit";
-import { blobConfigured, deleteBlobs, putBlob } from "@/lib/telitol/blob.server";
+import {
+  blobConfigured,
+  createUploadToken,
+  deleteBlobs,
+  headBlob,
+  putBlob,
+  readBlob,
+} from "@/lib/telitol/blob.server";
 import {
   checkImages,
   clampDimension,
@@ -82,6 +89,104 @@ export const uploadImage = createServerFn({ method: "POST" })
         ok: false,
         error: err instanceof Error ? err.message : "Couldn't save that photo.",
       };
+    }
+  });
+
+const IMAGE_PATH = /^(question|answer|avatar|connect|ai)\/[0-9a-f-]{36}\.jpg$/;
+
+/**
+ * Step 1 of a photo upload: hand the app a pass to send this one photo
+ * straight to storage. (The app has already shrunk it and removed location
+ * data.) Uploading from the phone directly is the same route documents use.
+ */
+export const startImageUpload = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { purpose?: string; size?: number }) => ({
+    purpose: isImagePurpose(input?.purpose) ? input.purpose : null,
+    size: Number(input?.size),
+  }))
+  .handler(
+    async ({
+      context,
+      data,
+    }): Promise<
+      | { ok: true; pathname: string; token: string; storeId: string; apiVersion: string }
+      | Err
+    > => {
+      if (!data.purpose) return { ok: false, error: "That photo can't go there." };
+      if (!blobConfigured()) return { ok: false, error: "Photo uploads aren't set up yet." };
+      if (!Number.isFinite(data.size) || data.size <= 0)
+        return { ok: false, error: "That photo is empty." };
+      if (data.size > MAX_IMAGE_BYTES) return { ok: false, error: "That photo is too large." };
+      const sql = await getSql();
+      const suspended = await suspensionMessage(sql, context.userId);
+      if (suspended) return { ok: false, error: suspended };
+      if (!(await allowAction(sql, "imageUpload", context.userId)))
+        return { ok: false, error: SLOW_DOWN };
+      // Random names only: a member's id never appears in a public link.
+      const pathname = `${data.purpose}/${randomUUID()}.jpg`;
+      const pass = createUploadToken({
+        pathname,
+        contentType: "image/jpeg",
+        maximumSizeInBytes: MAX_IMAGE_BYTES,
+        validForMinutes: 15,
+      });
+      if (!pass) return { ok: false, error: "Photo uploads aren't set up yet." };
+      return { ok: true, pathname, ...pass };
+    },
+  );
+
+/** Step 2: check the stored photo really is a JPEG of ours, then record it. */
+export const finishImageUpload = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { purpose?: string; url?: string; width?: number; height?: number }) => ({
+    purpose: isImagePurpose(input?.purpose) ? input.purpose : null,
+    url: typeof input?.url === "string" ? input.url : "",
+    width: clampDimension(input?.width),
+    height: clampDimension(input?.height),
+  }))
+  .handler(async ({ context, data }): Promise<{ ok: true; image: UploadedImage } | Err> => {
+    if (!data.purpose) return { ok: false, error: "That photo can't go there." };
+    let host = "";
+    try {
+      host = new URL(data.url).hostname;
+    } catch {
+      // handled below
+    }
+    if (!host.endsWith(".blob.vercel-storage.com"))
+      return { ok: false, error: "Couldn't save that photo. Try again." };
+    const stored = await headBlob(data.url);
+    const reject = async (error: string) => {
+      if (stored) await deleteBlobs([stored.url]);
+      return { ok: false as const, error };
+    };
+    if (!stored || !IMAGE_PATH.test(stored.pathname) || !stored.pathname.startsWith(`${data.purpose}/`))
+      return reject("Couldn't save that photo. Try again.");
+    if (stored.size <= 0 || stored.size > MAX_IMAGE_BYTES) return reject("That photo is too large.");
+    let head: Uint8Array;
+    try {
+      head = await readBlob(stored.url, 64);
+    } catch {
+      return reject("Couldn't save that photo. Try again.");
+    }
+    if (!sniffImage(head)) return reject("Use a JPEG, PNG or WebP photo.");
+    const sql = await getSql();
+    try {
+      const image = await recordImage(sql, {
+        userId: context.userId,
+        url: stored.url,
+        pathname: stored.pathname,
+        width: data.width,
+        height: data.height,
+        bytes: stored.size,
+        purpose: data.purpose,
+      });
+      void sweepOrphanImages(sql, 20)
+        .then(deleteBlobs)
+        .catch(() => {});
+      return { ok: true, image };
+    } catch {
+      return reject("Couldn't save that photo. Try again.");
     }
   });
 

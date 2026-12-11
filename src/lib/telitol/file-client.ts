@@ -30,18 +30,26 @@ export function putToStorage(
       if (event.lengthComputable && onProgress) onProgress(event.loaded / event.total);
     };
     xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          const parsed = JSON.parse(xhr.responseText) as { url?: string };
-          if (parsed.url) return resolve({ url: parsed.url });
-        } catch {
-          // fall through
-        }
+      let code = "";
+      try {
+        const parsed = JSON.parse(xhr.responseText) as {
+          url?: string;
+          error?: { code?: string; message?: string };
+        };
+        if (xhr.status >= 200 && xhr.status < 300 && parsed.url) return resolve({ url: parsed.url });
+        code = parsed.error?.code ?? "";
+        if (parsed.error?.message) console.warn("[upload] storage said:", parsed.error.message);
+      } catch {
+        // not JSON
       }
-      reject(new Error("The upload didn't finish. Check your connection and try again."));
+      reject(
+        new Error(
+          `The upload didn't finish. Check your connection and try again. (ref ${xhr.status}${code ? ` ${code}` : ""})`,
+        ),
+      );
     };
     xhr.onerror = () =>
-      reject(new Error("The upload didn't finish. Check your connection and try again."));
+      reject(new Error("The upload didn't finish. Check your connection and try again. (ref network)"));
     xhr.send(body);
   });
 }

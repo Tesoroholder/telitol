@@ -66,7 +66,15 @@ export async function putBlob(
   if (!res.ok) {
     const detail = await res.text().catch(() => "");
     console.error(`[blob] upload failed (HTTP ${res.status}): ${detail.slice(0, 300)}`);
-    throw new Error("Couldn't save that photo. Try again in a moment.");
+    let code = "";
+    try {
+      code = (JSON.parse(detail) as { error?: { code?: string } }).error?.code ?? "";
+    } catch {
+      // not JSON
+    }
+    throw new Error(
+      `Couldn't save that photo. Try again in a moment. (server ${res.status}${code ? ` ${code}` : ""})`,
+    );
   }
   const data = (await res.json()) as { url?: string; pathname?: string };
   if (!data.url) throw new Error("Couldn't save that photo. Try again in a moment.");

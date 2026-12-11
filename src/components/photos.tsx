@@ -1,7 +1,12 @@
 import { useEffect, useId, useState, type ChangeEvent } from "react";
 import { ErrorNote } from "@/components/fields";
 import { prepareImage } from "@/lib/telitol/image-client";
-import { finishImageUpload, getPhotoSupport, startImageUpload } from "@/lib/telitol/image-server";
+import {
+  finishImageUpload,
+  getPhotoSupport,
+  startImageUpload,
+  uploadImage,
+} from "@/lib/telitol/image-server";
 import { putToStorage } from "@/lib/telitol/file-client";
 import type { ImageRef, UploadedImage } from "@/lib/telitol/shared";
 
@@ -36,15 +41,28 @@ export function usePhotoSupport(): boolean {
 /** Resize, then upload one photo. Throws with a readable message. */
 export async function uploadPhoto(file: File, purpose: Purpose): Promise<UploadedImage> {
   const prepared = await prepareImage(file, MAX_SIDE[purpose]);
-  // Straight from the phone to storage, the same route documents take.
-  const start = await startImageUpload({ data: { purpose, size: prepared.blob.size } });
-  if (!start.ok) throw new Error(start.error);
-  const stored = await putToStorage(prepared.blob, start, "image/jpeg");
-  const done = await finishImageUpload({
-    data: { purpose, url: stored.url, width: prepared.width, height: prepared.height },
+  // First choice: straight from the phone to storage, the route documents take.
+  let directError = "";
+  try {
+    const start = await startImageUpload({ data: { purpose, size: prepared.blob.size } });
+    if (!start.ok) throw new Error(start.error);
+    const stored = await putToStorage(prepared.blob, start, "image/jpeg");
+    const done = await finishImageUpload({
+      data: { purpose, url: stored.url, width: prepared.width, height: prepared.height },
+    });
+    if (!done.ok) throw new Error(done.error);
+    return done.image;
+  } catch (err) {
+    directError = err instanceof Error ? err.message : "upload failed";
+    console.warn("[upload] direct photo upload failed, trying through the server:", directError);
+  }
+  // Second choice: send the photo through our server.
+  const result = await uploadImage({
+    data: { purpose, data: prepared.data, width: prepared.width, height: prepared.height },
   });
-  if (!done.ok) throw new Error(done.error);
-  return done.image;
+  if (result.ok) return result.image;
+  const ref = /\(ref [^)]*\)/.exec(directError)?.[0] ?? "";
+  throw new Error(`${result.error}${ref ? ` ${ref}` : ""}`);
 }
 
 /** "Add photo" button plus thumbnails of the photos attached so far. */

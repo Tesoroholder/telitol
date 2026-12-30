@@ -12,8 +12,12 @@ import { env } from "@/lib/env.server";
 const API_URL = "https://vercel.com/api/blob";
 const API_VERSION = "13";
 
+/** Keys are often pasted with the quotes or spaces from a .env line around them. */
+const cleanToken = (value: string | undefined) =>
+  (value ?? "").trim().replace(/^BLOB_READ_WRITE_TOKEN\s*=\s*/, "").replace(/^["'`]+|["'`;]+$/g, "").trim();
+
 const isBlobToken = (value: string | undefined): value is string =>
-  Boolean(value && value.trim().startsWith("vercel_blob_rw_"));
+  cleanToken(value).startsWith("vercel_blob_rw_");
 
 /**
  * The store's read-write key. Usually BLOB_READ_WRITE_TOKEN, but connecting a
@@ -22,9 +26,9 @@ const isBlobToken = (value: string | undefined): value is string =>
  */
 function token(): string | null {
   const named = env("BLOB_READ_WRITE_TOKEN");
-  if (isBlobToken(named)) return named.trim();
+  if (isBlobToken(named)) return cleanToken(named);
   for (const [key, value] of Object.entries(process.env)) {
-    if (key.endsWith("READ_WRITE_TOKEN") && isBlobToken(value)) return value.trim();
+    if (key.endsWith("READ_WRITE_TOKEN") && isBlobToken(value)) return cleanToken(value);
   }
   return null;
 }

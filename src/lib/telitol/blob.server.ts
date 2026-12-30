@@ -29,6 +29,19 @@ function token(): string | null {
   return null;
 }
 
+/** Which variable the key came from and which store it's for (never the key). */
+function tokenSource(): string {
+  const all = Object.entries(process.env).filter(
+    ([key, value]) => key.endsWith("READ_WRITE_TOKEN") && isBlobToken(value),
+  );
+  const used = isBlobToken(env("BLOB_READ_WRITE_TOKEN"))
+    ? "BLOB_READ_WRITE_TOKEN"
+    : (all[0]?.[0] ?? "none");
+  const store = token()?.split("_")[3] ?? "?";
+  const others = all.map(([key]) => key).filter((key) => key !== used);
+  return `${used}, store ${store}${others.length ? `; also set: ${others.join(", ")}` : ""}`;
+}
+
 /** True when photo uploads can work on this deployment. */
 export function blobConfigured(): boolean {
   return token() !== null;
@@ -67,13 +80,18 @@ export async function putBlob(
     const detail = await res.text().catch(() => "");
     console.error(`[blob] upload failed (HTTP ${res.status}): ${detail.slice(0, 300)}`);
     let code = "";
+    let reason = "";
     try {
-      code = (JSON.parse(detail) as { error?: { code?: string } }).error?.code ?? "";
+      const parsed = JSON.parse(detail) as { error?: { code?: string; message?: string } };
+      code = parsed.error?.code ?? "";
+      reason = parsed.error?.message ?? "";
     } catch {
       // not JSON
     }
+    // Storage's own reason (e.g. a suspended store or a key for another
+    // store) says what to fix in Vercel. It never contains the key itself.
     throw new Error(
-      `Couldn't save that photo. Try again in a moment. (server ${res.status}${code ? ` ${code}` : ""})`,
+      `Couldn't save that photo. (server ${res.status}${code ? ` ${code}` : ""}${reason ? `: ${reason.slice(0, 160)}` : ""}; key ${tokenSource()})`,
     );
   }
   const data = (await res.json()) as { url?: string; pathname?: string };
